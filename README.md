@@ -27,7 +27,7 @@ MediChem AI identifies active ingredients from medication packaging and investig
 ## Project Structure
 
 ```text
-medication_ai/
+MediChem-AI/
 ├── main.py
 ├── requirements.txt
 ├── research_agent/
