@@ -1,0 +1,28 @@
+# Backend
+fastapi
+uvicorn[standard]
+pydantic
+python-multipart
+
+# HTTP and environment
+requests
+httpx
+python-dotenv
+
+# Computer vision and OCR
+ultralytics
+opencv-python
+numpy
+Pillow
+pytesseract
+
+# Machine learning
+torch
+transformers
+accelerate
+
+# Chemistry
+rdkit
+
+# Database and testing
+pytest
