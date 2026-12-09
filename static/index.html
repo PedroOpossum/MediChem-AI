@@ -1,0 +1,172 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>MediChem AI</title>
+
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+
+    <header class="header">
+        <a href="/" class="logo">MediChem <span>AI</span></a>
+        <span class="version">v0.1.0</span>
+    </header>
+
+    <main class="container">
+
+        <section class="intro">
+            <div class="eyebrow">CHEMICAL RESEARCH PLATFORM</div>
+
+            <h1>Explore chemical reactions.</h1>
+
+            <p>
+                Upload two medication packages to identify their
+                active ingredients and investigate potential
+                chemical reactions.
+            </p>
+        </section>
+
+        <section class="upload-section">
+
+            <div class="section-heading">
+                <h2>Upload medication images</h2>
+                <p>Select one image for each medication.</p>
+            </div>
+
+            <div class="upload-grid">
+
+                <div class="upload-card">
+
+                    <div class="card-heading">
+                        <span class="number">01</span>
+                        <h3>Medication A</h3>
+                    </div>
+
+                    <label class="upload-area" for="imageA">
+
+                        <img id="previewA" class="preview hidden" alt="Medication A preview">
+
+                        <div id="placeholderA" class="placeholder">
+                            <div class="upload-icon">+</div>
+                            <strong>Upload first image</strong>
+                            <span>Click to browse or take a picture</span>
+                        </div>
+
+                    </label>
+
+                    <input
+                        type="file"
+                        id="imageA"
+                        accept="image/jpeg,image/png,image/webp"
+                        capture="environment"
+                        hidden
+                    >
+
+                    <button class="remove-button hidden" id="removeA">
+                        Remove image
+                    </button>
+
+                </div>
+
+
+                <div class="upload-card">
+
+                    <div class="card-heading">
+                        <span class="number">02</span>
+                        <h3>Medication B</h3>
+                    </div>
+
+                    <label class="upload-area" for="imageB">
+
+                        <img id="previewB" class="preview hidden" alt="Medication B preview">
+
+                        <div id="placeholderB" class="placeholder">
+                            <div class="upload-icon">+</div>
+                            <strong>Upload second image</strong>
+                            <span>Click to browse or take a picture</span>
+                        </div>
+
+                    </label>
+
+                    <input
+                        type="file"
+                        id="imageB"
+                        accept="image/jpeg,image/png,image/webp"
+                        capture="environment"
+                        hidden
+                    >
+
+                    <button class="remove-button hidden" id="removeB">
+                        Remove image
+                    </button>
+
+                </div>
+
+            </div>
+
+            <p class="file-note">
+                Supported formats: JPG, PNG, WebP. Maximum 10 MB per image.
+            </p>
+
+            <button id="submitButton" class="submit-button" disabled>
+                Submit for analysis
+                <span>→</span>
+            </button>
+
+            <p class="privacy-note">
+                Only upload medication packaging images.
+                Do not upload personal medical information.
+            </p>
+
+        </section>
+
+
+        <section id="progressSection" class="progress-section hidden">
+
+            <div class="progress-header">
+                <div>
+                    <span class="eyebrow">ANALYSIS REQUEST</span>
+                    <h2 id="progressTitle">Processing your images</h2>
+                </div>
+
+                <span id="statusBadge" class="status-badge">
+                    Queued
+                </span>
+            </div>
+
+            <div class="progress-track">
+                <div id="progressBar" class="progress-bar"></div>
+            </div>
+
+            <p id="progressMessage">
+                Your images have been submitted.
+            </p>
+
+            <div id="resultMessage" class="result-message hidden"></div>
+
+            <button id="newAnalysisButton" class="secondary-button hidden">
+                Start another analysis
+            </button>
+
+        </section>
+
+
+        <footer>
+            <p>
+                MediChem AI is an experimental chemical research
+                application. Predictions do not establish that a
+                chemical reaction will occur.
+            </p>
+        </footer>
+
+    </main>
+
+    <script src="/static/app.js"></script>
+
+</body>
+</html>
