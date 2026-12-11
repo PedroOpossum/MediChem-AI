@@ -23,7 +23,8 @@ from vision.ingredient_extraction import extract_sections
 from database.database import (
     initialize_database,
     save_medication,
-    get_medication_ingredients
+    get_medication_ingredients,
+    register_uploaded_image
 )
 
 initialize_database()

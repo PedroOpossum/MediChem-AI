@@ -12,6 +12,7 @@ MediChem AI identifies active ingredients from medication packaging and investig
 - **Reaction Prediction:** Uses Chemformer to generate potential reaction products.
 - **Molecular Validation:** Uses RDKit to validate molecular structures and analyze chemical properties.
 - **Evidence Assessment:** Uses an LLM-powered research agent to extract and evaluate scientific evidence.
+- **Temporary Image Storage:** Stores uploaded medication images temporarily and automatically deletes them after 10 minutes to reduce unnecessary image retention.
 
 ## **Technologies**
 
@@ -59,6 +60,10 @@ MediChem-AI/
 │   ├── index.html
 │   ├── style.css
 │   └── app.js
+├── storage/
+│   ├── __init__.py
+│   ├── image_cleanup.py
+│   └── scheduler.py
 ├── tests/
 │   ├── __init__.py
 │   ├── test_reactions.py

@@ -1,4 +1,3 @@
-
 import sqlite3
 from pathlib import Path
 from contextlib import contextmanager
@@ -43,6 +42,8 @@ def add_missing_columns(connection, table, columns):
 
 def initialize_database():
     with get_connection() as connection:
+
+        # Medication records
         connection.execute("""
             CREATE TABLE IF NOT EXISTS medications (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -52,6 +53,7 @@ def initialize_database():
             )
         """)
 
+        # Ingredient records
         connection.execute("""
             CREATE TABLE IF NOT EXISTS ingredients (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -69,6 +71,7 @@ def initialize_database():
             )
         """)
 
+        # Medication metadata migrations
         add_missing_columns(connection, "medications", {
             "ndc": "TEXT",
             "manufacturer": "TEXT",
@@ -80,18 +83,21 @@ def initialize_database():
             "product_match_status": "TEXT"
         })
 
+        # Ingredient metadata migrations
         add_missing_columns(connection, "ingredients", {
             "strength": "TEXT",
             "unii": "TEXT",
             "source": "TEXT"
         })
 
+        # Ingredient index
         connection.execute("""
             CREATE INDEX IF NOT EXISTS
             idx_ingredients_medication
             ON ingredients(medication_id)
         """)
 
+        # Reaction pairs
         connection.execute("""
             CREATE TABLE IF NOT EXISTS reaction_pairs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -102,23 +108,29 @@ def initialize_database():
                 pair_category TEXT NOT NULL,
                 search_status TEXT DEFAULT 'pending',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
                 UNIQUE(
                     medication_a_id,
                     medication_b_id,
                     ingredient_a_id,
                     ingredient_b_id
                 ),
+
                 FOREIGN KEY(medication_a_id)
                     REFERENCES medications(id) ON DELETE CASCADE,
+
                 FOREIGN KEY(medication_b_id)
                     REFERENCES medications(id) ON DELETE CASCADE,
+
                 FOREIGN KEY(ingredient_a_id)
                     REFERENCES ingredients(id) ON DELETE CASCADE,
+
                 FOREIGN KEY(ingredient_b_id)
                     REFERENCES ingredients(id) ON DELETE CASCADE
             )
         """)
 
+        # Research sources
         connection.execute("""
             CREATE TABLE IF NOT EXISTS research_sources (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -135,9 +147,19 @@ def initialize_database():
                 evidence_status TEXT DEFAULT 'requires_review',
                 reaction_confirmed INTEGER DEFAULT 0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
                 FOREIGN KEY(reaction_pair_id)
                     REFERENCES reaction_pairs(id)
                     ON DELETE CASCADE
+            )
+        """)
+
+        # Uploaded image tracking
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS uploaded_images (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                filename TEXT NOT NULL UNIQUE,
+                uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
 
@@ -194,7 +216,10 @@ def save_medication(
             metadata.get("dailymed_title"),
             metadata.get("dailymed_published_date"),
             extraction_result.get("source"),
-            metadata.get("product_match_status", "requires_confirmation")
+            metadata.get(
+                "product_match_status",
+                "requires_confirmation"
+            )
         ))
 
         medication_id = cursor.lastrowid
@@ -383,3 +408,48 @@ def get_reaction_research(pair_id):
             "pair": dict(pair),
             "sources": [dict(source) for source in sources]
         }
+
+
+# --------------------------------------------------
+# UPLOADED IMAGE MANAGEMENT
+# --------------------------------------------------
+
+def register_uploaded_image(filename):
+    """
+    Registers an uploaded image in the database.
+    """
+
+    with get_connection() as connection:
+        connection.execute("""
+            INSERT OR IGNORE INTO uploaded_images (filename)
+            VALUES (?)
+        """, (filename,))
+
+
+def get_expired_uploaded_images():
+    """
+    Retrieves uploaded images that are at least
+    10 minutes old.
+    """
+
+    with get_connection() as connection:
+        rows = connection.execute("""
+            SELECT id, filename
+            FROM uploaded_images
+            WHERE uploaded_at <= datetime('now', '-10 minutes')
+        """).fetchall()
+
+        return [dict(row) for row in rows]
+
+
+def delete_uploaded_image_record(image_id):
+    """
+    Removes an uploaded image tracking record
+    after its image file has been deleted.
+    """
+
+    with get_connection() as connection:
+        connection.execute("""
+            DELETE FROM uploaded_images
+            WHERE id = ?
+        """, (image_id,))

@@ -26,3 +26,4 @@ rdkit
 
 # Database and testing
 pytest
+apscheduler
