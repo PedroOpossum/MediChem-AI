@@ -1,22 +1,24 @@
 
-def search_documented_reactions(
-    ingredient_a: str,
-    ingredient_b: str
-):
-    """
-    Search structured reaction databases for
-    documented transformations involving both reactants.
+from research_agent.literature_search import search_literature
+from research_agent.evidence_extractor import extract_all_evidence
 
-    ORD integration will be implemented here.
-    """
+
+def search_documented_reactions(ingredient_a, ingredient_b):
+    search_result = search_literature(
+        ingredient_a,
+        ingredient_b
+    )
+
+    evidence = extract_all_evidence(
+        search_result["articles"]
+    )
 
     return {
-        "search_status": "not_implemented",
         "ingredient_a": ingredient_a,
         "ingredient_b": ingredient_b,
-        "matches": [],
-        "message": (
-            "Structured reaction database integration "
-            "has not yet been implemented."
-        )
+        "search_status": search_result["search_status"],
+        "result_count": search_result["result_count"],
+        "sources": evidence,
+        "reaction_status": "requires_evidence_review",
+        "confirmed_reaction": False
     }

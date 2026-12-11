@@ -15,8 +15,19 @@ from pydantic import BaseModel
 
 from chemistry.chemical_retrieval import get_compound
 from chemistry.molecular_validation import validate_smiles
-from research_agent.research_agent import investigate_reaction
+from research_agent.research_agent import (
+    investigate_medication_pair,
+    investigate_reaction
+)
+from vision.ingredient_extraction import extract_sections
 
+from database.database import (
+    initialize_database,
+    save_medication,
+    get_medication_ingredients
+)
+
+initialize_database()
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
