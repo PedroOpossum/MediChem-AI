@@ -92,17 +92,33 @@ def extract_sections(ocr_text: str) -> dict:
 
     return {
         "active_ingredients": [
-            {"name": name, "strength": "", "unii": "",
-             "source": "OCR", "verified": False}
+            {
+                "name": name,
+                "strength": "",
+                "unii": "",
+                "source": "OCR",
+                "verified": False
+            }
             for name in active
         ],
         "inactive_ingredients": [
-            {"name": name, "strength": "", "unii": "",
-             "source": "OCR", "verified": False}
+            {
+                "name": name,
+                "strength": "",
+                "unii": "",
+                "source": "OCR",
+                "verified": False
+            }
             for name in inactive
         ],
+
         "active_section_found": bool(active),
         "inactive_section_found": bool(inactive),
+
+        # Compatibility with existing tests and modules
+        "active_ingredient_section_found": bool(active),
+        "inactive_ingredient_section_found": bool(inactive),
+
         "source": "OCR",
         "requires_user_confirmation": True
     }

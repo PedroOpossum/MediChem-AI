@@ -1,86 +1,157 @@
 
 import requests
-from urllib.parse import quote
 
 
 EUROPE_PMC_URL = (
     "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 )
 
+REQUEST_TIMEOUT = 30
 
-def search_literature(ingredient_a, ingredient_b, page_size=10):
+REACTION_TERMS = (
+    "reaction OR reactivity OR synthesis OR degradation "
+    "OR transformation OR product OR interaction"
+)
+
+
+class LiteratureSearchError(Exception):
+    """Raised when a literature search fails."""
+
+
+def build_literature_query(ingredient_a, ingredient_b):
     if not ingredient_a or not ingredient_b:
-        raise ValueError("Both ingredient names are required.")
+        raise ValueError(
+            "Both ingredient names are required."
+        )
 
     name_a = ingredient_a.strip()
     name_b = ingredient_b.strip()
 
-    query = (
+    if not name_a or not name_b:
+        raise ValueError(
+            "Both ingredient names must be non-empty."
+        )
+
+    return (
         f'TITLE_ABS:"{name_a}" AND '
         f'TITLE_ABS:"{name_b}" AND '
-        "("
-        'TITLE_ABS:reaction OR '
-        'TITLE_ABS:reactivity OR '
-        'TITLE_ABS:synthesis OR '
-        'TITLE_ABS:degradation OR '
-        'TITLE_ABS:product OR '
-        'TITLE_ABS:interaction'
-        ")"
+        f"({REACTION_TERMS})"
     )
 
-    response = requests.get(
-        EUROPE_PMC_URL,
-        params={
-            "query": query,
-            "format": "json",
-            "pageSize": min(max(page_size, 1), 100),
-            "resultType": "core"
-        },
-        timeout=30
+
+def _build_source_url(article):
+    doi = article.get("doi")
+    pmid = article.get("pmid")
+    pmcid = article.get("pmcid")
+
+    if doi:
+        return f"https://doi.org/{doi}"
+
+    if pmid:
+        return (
+            "https://pubmed.ncbi.nlm.nih.gov/"
+            f"{pmid}/"
+        )
+
+    if pmcid:
+        return (
+            "https://europepmc.org/articles/"
+            f"{pmcid}"
+        )
+
+    source = article.get("source")
+    article_id = article.get("id")
+
+    if source and article_id:
+        return (
+            "https://europepmc.org/article/"
+            f"{source}/{article_id}"
+        )
+
+    return None
+
+
+def normalize_publication(article):
+    """
+    Convert a Europe PMC result into a consistent format.
+    """
+    return {
+        "title": article.get("title"),
+        "abstract": article.get("abstractText") or "",
+        "doi": article.get("doi"),
+        "pmid": article.get("pmid"),
+        "pmcid": article.get("pmcid"),
+        "journal": article.get("journalTitle"),
+        "year": article.get("pubYear"),
+        "source_url": _build_source_url(article),
+        "source": article.get("source"),
+        "article_id": article.get("id"),
+        "publication_type": article.get("pubTypeList", {}),
+        "is_open_access": article.get("isOpenAccess"),
+        "has_full_text": article.get("isOpenAccess") == "Y"
+    }
+
+
+def search_literature(
+    ingredient_a,
+    ingredient_b,
+    page_size=10
+):
+    """
+    Search Europe PMC for publications containing
+    both ingredient names and reaction-related terms.
+    """
+    query = build_literature_query(
+        ingredient_a,
+        ingredient_b
     )
 
-    response.raise_for_status()
+    page_size = max(1, min(int(page_size), 1000))
 
-    payload = response.json()
-    results = payload.get("resultList", {}).get("result", [])
+    try:
+        response = requests.get(
+            EUROPE_PMC_URL,
+            params={
+                "query": query,
+                "format": "json",
+                "pageSize": page_size,
+                "resultType": "core"
+            },
+            timeout=REQUEST_TIMEOUT
+        )
 
-    articles = []
+        response.raise_for_status()
+        payload = response.json()
 
-    for item in results:
-        doi = item.get("doi")
-        pmid = item.get("pmid")
-        pmcid = item.get("pmcid")
+    except requests.RequestException as exc:
+        raise LiteratureSearchError(
+            f"Europe PMC request failed: {exc}"
+        ) from exc
 
-        if doi:
-            source_url = f"https://doi.org/{doi}"
-        elif pmid:
-            source_url = f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/"
-        elif pmcid:
-            source_url = f"https://europepmc.org/articles/{pmcid}"
-        else:
-            source_url = ""
+    except ValueError as exc:
+        raise LiteratureSearchError(
+            "Europe PMC returned invalid JSON."
+        ) from exc
 
-        articles.append({
-            "title": item.get("title", ""),
-            "authors": item.get("authorString", ""),
-            "journal": item.get("journalTitle", ""),
-            "publication_year": item.get("pubYear", ""),
-            "doi": doi,
-            "pmid": pmid,
-            "pmcid": pmcid,
-            "source_url": source_url,
-            "abstract": item.get("abstractText", ""),
-            "evidence_status": "requires_review",
-            "reaction_confirmed": False
-        })
+    raw_articles = (
+        payload.get("resultList", {}).get("result", [])
+    )
+
+    articles = [
+        normalize_publication(article)
+        for article in raw_articles
+    ]
 
     return {
-        "ingredient_a": name_a,
-        "ingredient_b": name_b,
-        "articles": articles,
+        "ingredient_a": ingredient_a.strip(),
+        "ingredient_b": ingredient_b.strip(),
+        "query": query,
         "result_count": len(articles),
+        "articles": articles,
+        "evidence_records": articles,
         "search_status": (
-            "sources_found" if articles else "no_suitable_match_found"
-        ),
-        "confirmed_reaction": False
+            "sources_found"
+            if articles
+            else "no_suitable_match_found"
+        )
     }

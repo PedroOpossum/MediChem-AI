@@ -1,136 +1,236 @@
 
 from itertools import product
 
-from database.database import (
-    get_medication_ingredients,
-    save_reaction_pair,
-    save_research_sources
-)
-
 from research_agent.reaction_search import (
     search_documented_reactions
 )
 
 
-PAIR_CATEGORIES = [
-    ("active", "active", "active_active"),
-    ("active", "inactive", "active_inactive"),
-    ("inactive", "active", "inactive_active"),
-    ("inactive", "inactive", "inactive_inactive")
-]
+PAIR_CATEGORIES = {
+    "active_active": "primary",
+    "active_inactive": "secondary",
+    "inactive_active": "secondary",
+    "inactive_inactive": "lower_priority"
+}
 
 
-def investigate_medication_pair(
-    medication_a_id,
-    medication_b_id
+def _get_ingredient_names(values):
+    """
+    Accept ingredient names as strings or dictionaries.
+    """
+    names = []
+
+    for item in values or []:
+        if isinstance(item, str):
+            name = item.strip()
+
+        elif isinstance(item, dict):
+            name = (
+                item.get("name")
+                or item.get("ingredient_name")
+                or ""
+            ).strip()
+
+        else:
+            continue
+
+        if name:
+            names.append(name)
+
+    return names
+
+
+def _get_medication_ingredients(medication):
+    if not isinstance(medication, dict):
+        raise TypeError(
+            "Each medication must be a dictionary."
+        )
+
+    return {
+        "active": _get_ingredient_names(
+            medication.get("active_ingredients", [])
+        ),
+        "inactive": _get_ingredient_names(
+            medication.get("inactive_ingredients", [])
+        )
+    }
+
+
+def generate_ingredient_pairs(
+    medication_a,
+    medication_b
 ):
-    medication_a = get_medication_ingredients(medication_a_id)
-    medication_b = get_medication_ingredients(medication_b_id)
+    """
+    Generate every cross-medication ingredient pair.
 
-    if medication_a is None or medication_b is None:
-        raise ValueError("One or both medications were not found.")
+    Active-active: primary
+    Active-inactive: secondary
+    Inactive-active: secondary
+    Inactive-inactive: lower priority
+    """
+    ingredients_a = _get_medication_ingredients(
+        medication_a
+    )
+
+    ingredients_b = _get_medication_ingredients(
+        medication_b
+    )
+
+    categories = [
+        (
+            "active_active",
+            "active",
+            "active"
+        ),
+        (
+            "active_inactive",
+            "active",
+            "inactive"
+        ),
+        (
+            "inactive_active",
+            "inactive",
+            "active"
+        ),
+        (
+            "inactive_inactive",
+            "inactive",
+            "inactive"
+        )
+    ]
+
+    pairs = []
+
+    for category, role_a, role_b in categories:
+        for ingredient_a, ingredient_b in product(
+            ingredients_a[role_a],
+            ingredients_b[role_b]
+        ):
+            pairs.append({
+                "ingredient_a": ingredient_a,
+                "ingredient_b": ingredient_b,
+                "ingredient_a_role": role_a,
+                "ingredient_b_role": role_b,
+                "pair_category": category,
+                "priority": PAIR_CATEGORIES[category]
+            })
+
+    return pairs
+
+
+def research_ingredient_pair(
+    ingredient_a,
+    ingredient_b,
+    page_size=10
+):
+    """
+    Research one ingredient pair.
+    """
+    return search_documented_reactions(
+        ingredient_a=ingredient_a,
+        ingredient_b=ingredient_b,
+        page_size=page_size
+    )
+
+
+def run_research(
+    medication_a,
+    medication_b,
+    page_size=10
+):
+    """
+    Run literature research for every cross-medication
+    ingredient pair.
+
+    Each pair is searched independently. A failure for
+    one pair does not stop the remaining searches.
+    """
+    pairs = generate_ingredient_pairs(
+        medication_a,
+        medication_b
+    )
 
     results = []
 
-    ingredients_a = {
-        "active": medication_a["active_ingredients"],
-        "inactive": medication_a["inactive_ingredients"]
-    }
-
-    ingredients_b = {
-        "active": medication_b["active_ingredients"],
-        "inactive": medication_b["inactive_ingredients"]
-    }
-
-    for type_a, type_b, category in PAIR_CATEGORIES:
-        group_a = ingredients_a[type_a]
-        group_b = ingredients_b[type_b]
-
-        category_result = {
-            "category": category,
-            "ingredient_pairs": [],
-            "pair_count": 0,
-            "search_status": "not_evaluated"
-        }
-
-        if not group_a or not group_b:
-            category_result["search_status"] = (
-                "unable_to_evaluate_missing_ingredients"
-            )
-            results.append(category_result)
-            continue
-
-        for ingredient_a, ingredient_b in product(
-            group_a, group_b
-        ):
-            name_a = ingredient_a["ingredient_name"]
-            name_b = ingredient_b["ingredient_name"]
-
-            pair_id = save_reaction_pair(
-                medication_a_id=medication_a_id,
-                medication_b_id=medication_b_id,
-                ingredient_a_id=ingredient_a["id"],
-                ingredient_b_id=ingredient_b["id"],
-                pair_category=category
+    for pair in pairs:
+        try:
+            research = research_ingredient_pair(
+                ingredient_a=pair["ingredient_a"],
+                ingredient_b=pair["ingredient_b"],
+                page_size=page_size
             )
 
-            try:
-                research = search_documented_reactions(
-                    name_a,
-                    name_b
-                )
+            result = {
+                **pair,
+                **research
+            }
 
-                save_research_sources(
-                    pair_id,
-                    research["sources"],
-                    research["search_status"]
-                )
+        except Exception as exc:
+            result = {
+                **pair,
+                "articles": [],
+                "evidence_records": [],
+                "result_count": 0,
+                "search_status": "source_unavailable",
+                "requires_evidence_review": True,
+                "reaction_confirmed": False,
+                "error": str(exc)
+            }
 
-                pair_result = {
-                    "pair_id": pair_id,
-                    "ingredient_a": name_a,
-                    "ingredient_b": name_b,
-                    "search_status": research["search_status"],
-                    "source_count": research["result_count"],
-                    "sources": research["sources"],
-                    "confirmed_reaction": False
-                }
+        results.append(result)
 
-            except Exception as exc:
-                save_research_sources(
-                    pair_id,
-                    [],
-                    "source_unavailable"
-                )
+    total_sources = sum(
+        result.get("result_count", 0)
+        for result in results
+    )
 
-                pair_result = {
-                    "pair_id": pair_id,
-                    "ingredient_a": name_a,
-                    "ingredient_b": name_b,
-                    "search_status": "source_unavailable",
-                    "error": str(exc),
-                    "source_count": 0,
-                    "sources": [],
-                    "confirmed_reaction": False
-                }
-
-            category_result["ingredient_pairs"].append(
-                pair_result
-            )
-
-        category_result["pair_count"] = len(
-            category_result["ingredient_pairs"]
-        )
-
-        category_result["search_status"] = "completed"
-
-        results.append(category_result)
+    confirmed_pairs = sum(
+        result.get("reaction_confirmed") is True
+        for result in results
+    )
 
     return {
-        "medication_a_id": medication_a_id,
-        "medication_b_id": medication_b_id,
-        "categories": results,
-        "all_categories_searched": True,
-        "confirmed_reactions": False,
-        "overall_status": "research_completed_requires_review"
+        "medication_a": medication_a,
+        "medication_b": medication_b,
+
+        "pair_count": len(pairs),
+        "pairs": results,
+
+        "total_sources": total_sources,
+        "experimentally_supported_pairs": confirmed_pairs,
+
+        "research_status": (
+            "completed"
+            if results
+            else "no_ingredient_pairs_to_research"
+        ),
+
+        "requires_evidence_review": any(
+            result.get(
+                "requires_evidence_review",
+                True
+            )
+            for result in results
+        ),
+
+        "disclaimer": (
+            "Literature search results do not establish "
+            "that a reaction occurs between the ingredients. "
+            "Experimental evidence requires review."
+        )
     }
+
+
+def run_research_agent(
+    medication_a,
+    medication_b,
+    page_size=10
+):
+    """
+    Alias for the main research workflow.
+    """
+    return run_research(
+        medication_a=medication_a,
+        medication_b=medication_b,
+        page_size=page_size
+    )

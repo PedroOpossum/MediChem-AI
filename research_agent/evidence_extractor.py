@@ -1,19 +1,48 @@
 
-import requests
+def extract_publication_evidence(publication):
+    """
+    Convert one publication into a standardized
+    preliminary evidence record.
 
+    A publication is never automatically considered
+    proof of a chemical reaction.
+    """
+    if not isinstance(publication, dict):
+        raise TypeError(
+            "publication must be a dictionary."
+        )
 
-EUROPE_PMC_URL = (
-    "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
-)
+    title = publication.get("title")
+    abstract = publication.get("abstract") or ""
 
+    doi = publication.get("doi")
+    pmid = publication.get("pmid")
+    pmcid = publication.get("pmcid")
 
-def create_evidence_record(article):
+    source_url = publication.get("source_url")
+
+    if not source_url:
+        if doi:
+            source_url = f"https://doi.org/{doi}"
+        elif pmid:
+            source_url = (
+                f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/"
+            )
+        elif pmcid:
+            source_url = (
+                f"https://europepmc.org/articles/{pmcid}"
+            )
+
+    missing_abstract = not bool(abstract.strip())
+
     return {
-        "source_title": article.get("title"),
-        "doi": article.get("doi"),
-        "pmid": article.get("pmid"),
-        "pmcid": article.get("pmcid"),
-        "source_url": article.get("source_url"),
+        "title": title,
+        "source_title": title,
+        "abstract": abstract,
+        "doi": doi,
+        "pmid": pmid,
+        "pmcid": pmcid,
+        "source_url": source_url,
 
         "reactants": [],
         "products": [],
@@ -27,104 +56,60 @@ def create_evidence_record(article):
             "concentration": None
         },
 
-        "experimental_confirmation": None,
-
-        "evidence_type": "unreviewed",
-
         "supporting_text": [],
 
-        "abstract": article.get("abstract", ""),
+        "experimental_confirmation": None,
+        "reaction_confirmed": False,
 
-        "evidence_status": "requires_review"
-    }
+        "evidence_type": "unreviewed",
+        "evidence_status": "requires_review",
 
-
-def search_literature(
-    ingredient_a,
-    ingredient_b,
-    page_size=10
-):
-    if not ingredient_a or not ingredient_b:
-        raise ValueError(
-            "Both ingredient names are required."
-        )
-
-    name_a = ingredient_a.strip()
-    name_b = ingredient_b.strip()
-
-    query = (
-        f'TITLE_ABS:"{name_a}" AND '
-        f'TITLE_ABS:"{name_b}" AND '
-        "("
-        'TITLE_ABS:reaction OR '
-        'TITLE_ABS:reactivity OR '
-        'TITLE_ABS:synthesis OR '
-        'TITLE_ABS:degradation OR '
-        'TITLE_ABS:product OR '
-        'TITLE_ABS:interaction'
-        ")"
-    )
-
-    response = requests.get(
-        EUROPE_PMC_URL,
-        params={
-            "query": query,
-            "format": "json",
-            "pageSize": min(max(page_size, 1), 100),
-            "resultType": "core"
-        },
-        timeout=30
-    )
-
-    response.raise_for_status()
-
-    payload = response.json()
-
-    articles = payload.get(
-        "resultList", {}
-    ).get("result", [])
-
-    evidence_records = []
-
-    for article in articles:
-        doi = article.get("doi")
-        pmid = article.get("pmid")
-        pmcid = article.get("pmcid")
-
-        if doi:
-            source_url = f"https://doi.org/{doi}"
-        elif pmid:
-            source_url = (
-                f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/"
-            )
-        elif pmcid:
-            source_url = (
-                f"https://europepmc.org/articles/{pmcid}"
-            )
-        else:
-            source_url = None
-
-        normalized_article = {
-            "title": article.get("title"),
-            "doi": doi,
-            "pmid": pmid,
-            "pmcid": pmcid,
-            "source_url": source_url,
-            "abstract": article.get("abstractText", "")
-        }
-
-        evidence_records.append(
-            create_evidence_record(normalized_article)
-        )
-
-    return {
-        "ingredient_a": name_a,
-        "ingredient_b": name_b,
-        "evidence_records": evidence_records,
-        "result_count": len(evidence_records),
-        "search_status": (
-            "sources_found"
-            if evidence_records
-            else "no_suitable_match_found"
+        "manual_review_required": True,
+        "review_reasons": (
+            ["Abstract is missing."]
+            if missing_abstract
+            else [
+                "Publication metadata and abstract "
+                "have not been manually reviewed."
+            ]
         )
     }
+
+
+def extract_evidence_from_results(results):
+    """
+    Convert a list of publications into evidence records.
+    """
+    if results is None:
+        return []
+
+    if not isinstance(results, list):
+        raise TypeError(
+            "results must be a list."
+        )
+
+    return [
+        extract_publication_evidence(publication)
+        for publication in results
+    ]
+
+
+def extract_all_evidence(results):
+    """
+    Compatibility function for reaction_search.py.
+
+    Accepts either a list of publications or a
+    literature-search result dictionary.
+    """
+    if results is None:
+        return []
+
+    if isinstance(results, dict):
+        publications = results.get(
+            "articles",
+            results.get("evidence_records", [])
+        )
+    else:
+        publications = results
+
+    return extract_evidence_from_results(publications)

@@ -1,352 +1,344 @@
 
-import re
+import xml.etree.ElementTree as ET
+
 import requests
-from typing import Any, Dict, List, Optional
 
 
-BASE_URL = "https://dailymed.nlm.nih.gov/dailymed/services/v2"
+DAILYMED_BASE_URL = (
+    "https://dailymed.nlm.nih.gov/dailymed/services/v2"
+)
 
-TIMEOUT = 20
-
-HEADERS = {
-    "User-Agent": "MediChem-AI/0.1.0"
-}
+REQUEST_TIMEOUT = 30
 
 
 class DailyMedError(Exception):
-    """Raised when a DailyMed request cannot be completed."""
+    """Raised when a DailyMed request or response fails."""
 
 
-def _request_json(url: str, params: Optional[dict] = None) -> Dict[str, Any]:
-    """Send a GET request and return its JSON response."""
+def _request_json(endpoint, params=None):
+    url = f"{DAILYMED_BASE_URL}/{endpoint.lstrip('/')}"
 
     try:
         response = requests.get(
             url,
-            params=params,
-            headers=HEADERS,
-            timeout=TIMEOUT
+            params=params or {},
+            timeout=REQUEST_TIMEOUT
         )
         response.raise_for_status()
         return response.json()
 
     except requests.RequestException as exc:
         raise DailyMedError(
-            "Unable to connect to DailyMed."
+            f"DailyMed request failed: {exc}"
         ) from exc
 
     except ValueError as exc:
         raise DailyMedError(
-            "DailyMed returned an invalid JSON response."
+            "DailyMed returned invalid JSON."
         ) from exc
 
 
-def _normalize_name(name: str) -> str:
-    """Normalize a medication name for comparison."""
+def _extract_records(payload):
+    """
+    Extract records from either a dictionary or
+    a requests-style response object.
+    """
 
-    return re.sub(
-        r"\s+",
-        " ",
-        name.strip().lower()
-    )
+    # Support mocked response objects and requests responses.
+    if hasattr(payload, "json") and callable(payload.json):
+        try:
+            payload = payload.json()
+        except ValueError:
+            return []
 
+    if not isinstance(payload, dict):
+        return []
 
-def _extract_records(data: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Extract records from a DailyMed API response."""
+    data = payload.get("data", [])
 
-    records = data.get("data", [])
-
-    if isinstance(records, list):
-        return records
-
-    if isinstance(records, dict):
-        return [records]
+    if isinstance(data, list):
+        return data
 
     return []
 
 
-def search_dailymed(
-    drug_name: str,
-    limit: int = 10
-) -> Dict[str, Any]:
-    """
-    Search DailyMed for a medication name.
+def _search_result(query, matches=None, status="success"):
+    matches = matches or []
 
-    Returns candidate SPL records. A candidate is not automatically
-    considered an exact product match.
-    """
+    return {
+        "query": query,
+        "status": status,
+        "result_count": len(matches),
+        "matches": matches
+    }
 
-    if not drug_name or not drug_name.strip():
-        return {
-            "query": drug_name,
-            "result_count": 0,
-            "matches": [],
-            "status": "invalid_query"
-        }
 
-    limit = max(1, min(limit, 100))
+def search_dailymed(drug_name, limit=10):
+    """Search DailyMed drug names."""
 
-    url = f"{BASE_URL}/drugnames.json"
+    if not isinstance(drug_name, str) or not drug_name.strip():
+        return _search_result(
+            drug_name,
+            status="invalid_query"
+        )
 
     try:
-        response = _request_json(
-            url,
-            params={
+        payload = _request_json(
+            "drugnames.json",
+            {
                 "drug_name": drug_name.strip(),
                 "name_type": "both",
-                "pagesize": limit
+                "pagesize": max(1, min(int(limit), 100))
             }
         )
 
-        records = _extract_records(response)
-
-        matches = []
-
-        for record in records:
-            name = record.get("drug_name")
-
-            if not name:
-                continue
-
-            matches.append({
-                "drug_name": name,
-                "name_type": record.get("name_type"),
-                "source": "DailyMed"
-            })
-
-        return {
-            "query": drug_name,
-            "result_count": len(matches),
-            "matches": matches,
-            "status": "success" if matches else "no_match"
-        }
-
-    except DailyMedError as exc:
-        return {
-            "query": drug_name,
-            "result_count": 0,
-            "matches": [],
-            "status": "source_unavailable",
-            "error": str(exc)
-        }
-
-
-def search_spls(
-    drug_name: str,
-    limit: int = 10
-) -> Dict[str, Any]:
-    """Search for Structured Product Labels associated with a drug."""
-
-    if not drug_name or not drug_name.strip():
-        return {
-            "query": drug_name,
-            "result_count": 0,
-            "matches": [],
-            "status": "invalid_query"
-        }
-
-    limit = max(1, min(limit, 100))
-
-    url = f"{BASE_URL}/spls.json"
-
-    try:
-        response = _request_json(
-            url,
-            params={
-                "drug_name": drug_name.strip(),
-                "name_type": "both",
-                "pagesize": limit
-            }
+    except DailyMedError:
+        return _search_result(
+            drug_name,
+            status="source_unavailable"
         )
 
-        records = _extract_records(response)
+    matches = _extract_records(payload)
 
-        matches = []
-
-        for record in records:
-            matches.append({
-                "setid": record.get("setid"),
-                "title": record.get("title"),
-                "drug_name": record.get("drug_name"),
-                "labeler": record.get("labeler"),
-                "published_date": record.get("published_date"),
-                "spl_version": record.get("spl_version"),
-                "source": "DailyMed"
-            })
-
-        return {
-            "query": drug_name,
-            "result_count": len(matches),
-            "matches": matches,
-            "status": "success" if matches else "no_match"
-        }
-
-    except DailyMedError as exc:
-        return {
-            "query": drug_name,
-            "result_count": 0,
-            "matches": [],
-            "status": "source_unavailable",
-            "error": str(exc)
-        }
+    return _search_result(
+        drug_name,
+        matches,
+        "success" if matches else "no_match"
+    )
 
 
-def get_spl(setid: str) -> Dict[str, Any]:
-    """Retrieve a specific Structured Product Label."""
+def search_spls(drug_name, limit=10, ndc=None):
+    """Search DailyMed Structured Product Labels."""
 
-    if not setid or not setid.strip():
+    if not isinstance(drug_name, str) or not drug_name.strip():
+        return _search_result(
+            drug_name,
+            status="invalid_query"
+        )
+
+    params = {
+        "drug_name": drug_name.strip(),
+        "name_type": "both",
+        "pagesize": max(1, min(int(limit), 100))
+    }
+
+    if ndc:
+        params["ndc"] = ndc.strip()
+
+    try:
+        payload = _request_json("spls.json", params)
+
+    except DailyMedError:
+        return _search_result(
+            drug_name,
+            status="source_unavailable"
+        )
+
+    matches = _extract_records(payload)
+
+    return _search_result(
+        drug_name,
+        matches,
+        "success" if matches else "no_match"
+    )
+
+
+def get_spl(setid):
+    """Retrieve a DailyMed SPL record."""
+
+    if not isinstance(setid, str) or not setid.strip():
         return {
             "status": "invalid_setid",
+            "setid": setid,
             "label": None
         }
 
-    url = f"{BASE_URL}/spls/{setid.strip()}.json"
-
     try:
-        response = _request_json(url)
+        payload = _request_json(
+            f"spls/{setid.strip()}.json"
+        )
 
-        records = _extract_records(response)
-
-        if records:
-            label = records[0]
-        else:
-            label = response
-
-        return {
-            "status": "success",
-            "setid": setid,
-            "label": label
-        }
-
-    except DailyMedError as exc:
+    except DailyMedError:
         return {
             "status": "source_unavailable",
             "setid": setid,
-            "label": None,
-            "error": str(exc)
+            "label": None
         }
 
+    records = _extract_records(payload)
 
-def _flatten_text(value: Any) -> List[str]:
-    """Recursively collect text values from a JSON structure."""
-
-    results = []
-
-    if isinstance(value, str):
-        results.append(value)
-
-    elif isinstance(value, list):
-        for item in value:
-            results.extend(_flatten_text(item))
-
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            if key.lower() in {
-                "text",
-                "title",
-                "name",
-                "content",
-                "value"
-            }:
-                results.extend(_flatten_text(item))
-            elif isinstance(item, (dict, list)):
-                results.extend(_flatten_text(item))
-
-    return results
-
-
-def extract_ingredients(label: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Extract recognizable active and inactive ingredient sections.
-
-    This is a conservative text-based extraction. It does not guarantee
-    that every ingredient in a label has been identified.
-    """
-
-    text_values = _flatten_text(label)
-
-    active_ingredients = []
-    inactive_ingredients = []
-
-    active_found = False
-    inactive_found = False
-
-    for text in text_values:
-        normalized = re.sub(r"\s+", " ", text).strip()
-
-        if not normalized:
-            continue
-
-        lowered = normalized.lower()
-
-        if "active ingredient" in lowered:
-            active_found = True
-            active_ingredients.append(normalized)
-
-        elif "inactive ingredient" in lowered:
-            inactive_found = True
-            inactive_ingredients.append(normalized)
+    if not records:
+        return {
+            "status": "no_match",
+            "setid": setid,
+            "label": None
+        }
 
     return {
-        "active_ingredients": active_ingredients,
-        "inactive_ingredients": inactive_ingredients,
-        "active_section_found": active_found,
-        "inactive_section_found": inactive_found,
+        "status": "success",
+        "setid": setid,
+        "label": records[0]
+    }
+
+
+def _local_name(tag):
+    return tag.split("}")[-1].lower()
+
+
+def _element_text(element):
+    return " ".join(
+        value.strip()
+        for value in element.itertext()
+        if value and value.strip()
+    )
+
+
+def extract_ingredients(label):
+    """
+    Extract active and inactive ingredient section text.
+
+    Supports dictionary-based records and SPL XML.
+    Ingredient identification remains subject to review.
+    """
+
+    active = []
+    inactive = []
+
+    if isinstance(label, dict):
+        sections = label.get("sections", [])
+
+        for section in sections:
+            title = str(section.get("title", "")).lower()
+            content = section.get("text", "")
+
+            if not content:
+                continue
+
+            if "inactive ingredient" in title:
+                inactive.append(content)
+
+            elif "active ingredient" in title:
+                active.append(content)
+
+    elif isinstance(label, str):
+        try:
+            label = ET.fromstring(label)
+        except ET.ParseError:
+            return {
+                "active_ingredients": [],
+                "inactive_ingredients": [],
+                "active_section_found": False,
+                "inactive_section_found": False,
+                "requires_user_confirmation": True
+            }
+
+    if isinstance(label, ET.Element):
+        for section in label.iter():
+            if _local_name(section.tag) != "section":
+                continue
+
+            titles = [
+                _element_text(child)
+                for child in section
+                if _local_name(child.tag) == "title"
+            ]
+
+            title = " ".join(titles).lower()
+            content = _element_text(section)
+
+            if "inactive ingredient" in title:
+                inactive.append(content)
+
+            elif "active ingredient" in title:
+                active.append(content)
+
+    return {
+        "active_ingredients": active,
+        "inactive_ingredients": inactive,
+        "active_section_found": bool(active),
+        "inactive_section_found": bool(inactive),
         "requires_user_confirmation": True
     }
 
 
-def retrieve_medication(
-    drug_name: str,
-    ndc: Optional[str] = None
-) -> Dict[str, Any]:
-    """
-    Search DailyMed and retrieve candidate medication labels.
+def retrieve_medication(drug_name, ndc=None, limit=10):
+    """Retrieve candidate medication labels and ingredient data."""
 
-    If an NDC is supplied, it is retained for matching information.
-    The function does not assume that a name-only match is exact.
-    """
+    if not isinstance(drug_name, str) or not drug_name.strip():
+        return {
+            "status": "invalid_query",
+            "query": drug_name,
+            "result_count": 0,
+            "matches": [],
+            "requires_user_confirmation": True
+        }
 
-    search_result = search_spls(drug_name)
+    search_result = search_spls(
+        drug_name,
+        limit=limit
+    )
 
     if search_result["status"] != "success":
         return {
-            "drug_name": drug_name,
-            "ndc": ndc,
             "status": search_result["status"],
+            "query": drug_name,
+            "result_count": 0,
             "matches": [],
             "requires_user_confirmation": True
         }
 
     results = []
 
-    for match in search_result["matches"]:
-        setid = match.get("setid")
+    for candidate in search_result["matches"]:
+        setid = candidate.get("setid")
 
         if not setid:
             continue
 
         label_result = get_spl(setid)
 
-        if label_result["status"] != "success":
-            continue
+        ingredient_result = None
 
-        label = label_result["label"]
-
-        ingredient_result = extract_ingredients(label)
+        if label_result["status"] == "success":
+            ingredient_result = extract_ingredients(
+                label_result["label"]
+            )
 
         results.append({
             "setid": setid,
-            "product": match,
+            "title": candidate.get("title"),
+            "label": label_result.get("label"),
             "ingredients": ingredient_result,
-            "label": label
+            "match_status": "candidate_requires_confirmation"
         })
 
     return {
-        "drug_name": drug_name,
-        "ndc": ndc,
+        "status": "success" if results else "no_match",
+        "query": drug_name,
         "result_count": len(results),
         "matches": results,
-        "status": "success" if results else "no_usable_label",
+        "requires_user_confirmation": True
+    }
+
+
+def retrieve_label_ingredients(setid):
+    """Retrieve ingredient sections from a selected SPL."""
+
+    label_result = get_spl(setid)
+
+    if label_result["status"] != "success":
+        return {
+            "status": label_result["status"],
+            "setid": setid,
+            "ingredients": None,
+            "requires_user_confirmation": True
+        }
+
+    return {
+        "status": "success",
+        "setid": setid,
+        "ingredients": extract_ingredients(
+            label_result["label"]
+        ),
         "requires_user_confirmation": True
     }
