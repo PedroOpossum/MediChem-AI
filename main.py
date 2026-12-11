@@ -16,8 +16,7 @@ from pydantic import BaseModel
 from chemistry.chemical_retrieval import get_compound
 from chemistry.molecular_validation import validate_smiles
 from research_agent.research_agent import (
-    investigate_medication_pair,
-    investigate_reaction
+    run_research_agent
 )
 from vision.ingredient_extraction import extract_sections
 
